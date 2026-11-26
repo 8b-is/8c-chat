@@ -7,23 +7,27 @@
     catch { el("draftStatus").textContent = "Browser storage is unavailable. Keep this tab open to retain your profile and draft."; return false; }
   }
   function load(key, fallback) { try { return JSON.parse(get(key)) || fallback; } catch { return fallback; } }
+  const BASE = location.pathname.endsWith("/")
+    ? location.pathname.slice(0, -1)
+    : location.pathname.replace(/\/[^/]*$/, "");
+  const KEY_PREFIX = BASE ? "ayeos_chat_" : "8c_";
   const themeSelect = el("themeSelect");
   function applyTheme(value) {
-    const theme = value === "neon" ? "neon" : "default";
+    const theme = value === "neon" ? "neon" : value === "paper" ? "paper" : "default";
     document.documentElement.dataset.theme = theme;
-    themeSelect.value = theme;
+    if (themeSelect) themeSelect.value = theme;
   }
-  applyTheme(get("8c_theme_v1"));
+  applyTheme(get(KEY_PREFIX + "theme_v1"));
   themeSelect.addEventListener("change", () => {
     applyTheme(themeSelect.value);
-    try { localStorage.setItem("8c_theme_v1", themeSelect.value); } catch {}
+    try { localStorage.setItem(KEY_PREFIX + "theme_v1", themeSelect.value); } catch {}
   });
-  let token = get("8c_token_v8");
+  let token = get(KEY_PREFIX + "token_v8");
   let profile = null;
   let rooms = [];
   let agents = [];
-  let room = new URLSearchParams(location.search).get("room") || get("8c_room_v8") || "humayian-lounge";
-  let drafts = load("8c_drafts_v8", {});
+  let room = new URLSearchParams(location.search).get("room") || get(KEY_PREFIX + "room_v8") || "humayian-lounge";
+  let drafts = load(KEY_PREFIX + "drafts_v8", {});
   if (!drafts || typeof drafts !== "object" || Array.isArray(drafts)) drafts = {};
   let generation = 0;
   let pollController;
@@ -86,10 +90,11 @@
   }
 
   async function api(path, body, signal) {
+    const url = path.startsWith("/") ? BASE + path : path;
     const own = signal ? null : new AbortController();
     const timeout = own ? setTimeout(() => own.abort(), 12000) : null;
     try {
-      const response = await fetch(path, {method: body ? "POST" : "GET", cache: "no-store", signal: signal || own.signal,
+      const response = await fetch(url, {method: body ? "POST" : "GET", cache: "no-store", signal: signal || own.signal,
         headers: body ? {"Content-Type": "application/json"} : token ? {Authorization: "Bearer " + token} : {},
         body: body ? JSON.stringify({...body, token}) : undefined});
       let data;
@@ -103,7 +108,7 @@
     if (!d || typeof d.text !== "string") drafts[id] = {text: "", id: "", error: ""};
     return drafts[id];
   }
-  function saveDrafts() { store("8c_drafts_v8", JSON.stringify(drafts)); }
+  function saveDrafts() { store(KEY_PREFIX + "drafts_v8", JSON.stringify(drafts)); }
   function refreshComposer() {
     el("msgInput").value = draft(room).text;
     el("sendBtn").disabled = sending.has(room);
@@ -154,13 +159,23 @@
   function selectRoom(id) {
     if (!rooms.some(r => r.id === id)) return;
     room = id; generation += 1; initialized = false; lastMessages = ""; lastJobs = ""; follow = true;
-    store("8c_room_v8", room);
-    history.replaceState(null, "", "/?room=" + encodeURIComponent(room));
+    store(KEY_PREFIX + "room_v8", room);
+    history.replaceState(null, "", BASE + "/?room=" + encodeURIComponent(room));
     el("messages").replaceChildren(); el("jobs").replaceChildren();
     identityLabels(); renderAgents(); poll();
   }
   function renderAgents() {
     const previous = el("ayeMode").value;
+    const anyOnline = agents.some(a => a.online);
+    const hideOffline = Boolean(BASE) && !anyOnline;
+    if (el("agentSection")) el("agentSection").hidden = agents.length === 0 || hideOffline;
+    if (el("ayeControls")) el("ayeControls").hidden = agents.length === 0 || hideOffline;
+    if (agents.length === 0 || hideOffline) {
+      el("ayeMode").replaceChildren(new Option("People only", "no"));
+      el("ayeMode").value = "no";
+      el("agentList").replaceChildren();
+      return;
+    }
     el("ayeMode").replaceChildren(new Option("An Aye", "auto"));
     el("agentList").replaceChildren();
     for (const agent of agents) {
@@ -714,7 +729,7 @@
   el("identityClose").addEventListener("click", () => el("whoSheet").close());
   el("switchPerson").addEventListener("click", () => {
     if (identityBusy) return;
-    profile = null; token = ""; store("8c_token_v8", ""); generation += 1; identityLabels(); showIdentity(); poll();
+    profile = null; token = ""; store(KEY_PREFIX + "token_v8", ""); generation += 1; identityLabels(); showIdentity(); poll();
   });
   el("identityForm").addEventListener("submit", async event => {
     event.preventDefault(); if (identityBusy) return;
@@ -723,7 +738,7 @@
       const result = profile ? await api("/api/profile", {bio: el("bioInput").value, favorites: profile.favorites, telemetry: snapshotTelemetry()})
         : await api("/api/introduce", {name: el("nameInput").value, bio: el("bioInput").value, telemetry: snapshotTelemetry()});
       profile = result.profile;
-      if (result.token) { token = result.token; store("8c_token_v8", token); }
+      if (result.token) { token = result.token; store(KEY_PREFIX + "token_v8", token); }
       generation += 1; identityLabels(); el("whoSheet").close(); el("msgInput").focus(); poll();
     } catch (error) { el("identityStatus").textContent = error.message; }
     finally { identityBusy = false; el("identitySave").disabled = false; }
@@ -749,7 +764,7 @@
     finally { el("tubBtn").disabled = false; }
   });
   el("copyBtn").addEventListener("click", async () => {
-    const url = location.origin + "/?room=" + encodeURIComponent(room);
+    const url = location.origin + BASE + "/?room=" + encodeURIComponent(room);
     try { await navigator.clipboard.writeText(url); el("sendStatus").textContent = "Room link copied."; }
     catch { el("sendStatus").textContent = url; }
   });
@@ -780,8 +795,8 @@
     // DOM positions are an external rendering boundary; truncate to integer pixels before arithmetic.
     const box = el("messages"); follow = BigInt(box.scrollHeight) - BigInt(Math.trunc(box.scrollTop)) - BigInt(box.clientHeight) < 80n;
   });
-  el("speakToggle").checked = get("8c_speak") === "1";
-  el("speakToggle").addEventListener("change", () => { store("8c_speak", el("speakToggle").checked ? "1" : "0"); if (!el("speakToggle").checked && "speechSynthesis" in window) speechSynthesis.cancel(); });
+  el("speakToggle").checked = get(KEY_PREFIX + "speak") === "1";
+  el("speakToggle").addEventListener("change", () => { store(KEY_PREFIX + "speak", el("speakToggle").checked ? "1" : "0"); if (!el("speakToggle").checked && "speechSynthesis" in window) speechSynthesis.cancel(); });
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (SR) {
     const recognition = new SR(); recognition.lang = navigator.language || "en-US"; recognition.interimResults = true;
@@ -813,7 +828,7 @@
       if (/^https:\/\/buy\.stripe\.com\/[A-Za-z0-9_-]+$/.test(config.support_url || "")) {
         el("supportLink").href = config.support_url; el("supportLink").hidden = false;
       }
-      if (!rooms.some(r => r.id === room)) room = "humayian-lounge";
+      if (!rooms.some(r => r.id === room)) room = config.default_room || rooms[0]?.id || "humayian-lounge";
       if (token) {
         try { profile = (await api("/api/introduce", {})).profile; }
         catch (error) { el("connectionStatus").textContent = "Could not restore your profile: " + error.message; }

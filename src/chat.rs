@@ -52,6 +52,55 @@ pub const ROOMS: &[(&str, &str, &str)] = &[
     ("guest-lobby", "Welcome", "New here? Introduce yourself."),
 ];
 
+pub const AYEOS_ROOMS: &[(&str, &str, &str)] = &[
+    (
+        "ayeos-lounge",
+        "Say Hello",
+        "Welcome to the AyeOS & AyeFire community! Say hi and tell us what you're running.",
+    ),
+    (
+        "ayefire-setup",
+        "AyeFire Setup",
+        "USB boot, UEFI, 30s QEMU, AutoSense port swap, ISP leases (FiOS/cable), and UniFi Wi-Fi 7.",
+    ),
+    (
+        "hardware-nics",
+        "Hardware & NICs",
+        "Mini-PCs, Intel I226-V, USB-Ethernet adapters, ARM, and ESP32 compatibility notes.",
+    ),
+    (
+        "faq-ideas",
+        "FAQ & Ideas",
+        "Questions for 8a.is/ayeos/faq, feature suggestions, and bug reports.",
+    ),
+    (
+        "ternary-mem8",
+        "Ternary & MEM8",
+        "Balanced ternary, zero-float p/q math, TernaryElderNet, and AYETLM01.",
+    ),
+];
+
+pub fn is_ayeos_site() -> bool {
+    static AYEOS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *AYEOS.get_or_init(|| {
+        std::env::var("CHAT_SITE")
+            .map(|v| v.eq_ignore_ascii_case("ayeos"))
+            .unwrap_or(false)
+    })
+}
+
+pub fn active_rooms() -> &'static [(&'static str, &'static str, &'static str)] {
+    if is_ayeos_site() {
+        AYEOS_ROOMS
+    } else {
+        ROOMS
+    }
+}
+
+pub fn default_room() -> &'static str {
+    active_rooms()[0].0
+}
+
 pub fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -59,7 +108,7 @@ pub fn now() -> u64 {
         .as_secs()
 }
 fn valid_room(room: &str) -> bool {
-    ROOMS.iter().any(|r| r.0 == room)
+    active_rooms().iter().any(|r| r.0 == room)
 }
 fn clean(raw: &str, limit: usize) -> Result<String, String> {
     let text = raw.trim();
@@ -1217,13 +1266,14 @@ impl Chat {
             );
         }
         let token = random_id()?;
-        let handle = format!("visitor-{}@8c.is", &random_id()?[..16]);
+        let handle_domain = if is_ayeos_site() { "ayeos.com" } else { "8c.is" };
+        let handle = format!("visitor-{}@{}", &random_id()?[..16], handle_domain);
         let bio = body.get("bio").text().trim();
         if bio.chars().count() > 280 {
             return Err("Please keep your introduction under 280 characters.".into());
         }
         let trust = initial_trust(&name, bio, body.get("telemetry"));
-        let profile = obj! {"token" => token.clone(), "handle" => handle, "name" => name, "bio" => bio, "favorites" => vec![Json::from("humayian-lounge")], "created" => now(), "trust" => trust};
+        let profile = obj! {"token" => token.clone(), "handle" => handle, "name" => name, "bio" => bio, "favorites" => vec![Json::from(default_room())], "created" => now(), "trust" => trust};
         self.commit(obj! {"type" => "profile", "profile" => profile.clone()})?;
         Ok(obj! {"ok" => true, "token" => token, "profile" => public_profile(&profile)})
     }
@@ -1231,7 +1281,7 @@ impl Chat {
         let mut profile = self.profile(body)?;
         self.rate(profile.get("handle").text(), 20)?;
         let favorites = body.get("favorites").rows();
-        if favorites.len() > ROOMS.len() || favorites.iter().any(|r| !valid_room(r.text())) {
+        if favorites.len() > active_rooms().len() || favorites.iter().any(|r| !valid_room(r.text())) {
             return Err("Unknown room in favorites".into());
         }
         let bio = body.get("bio").text();
@@ -1259,7 +1309,7 @@ impl Chat {
         }).collect()
     }
     pub fn config(&self) -> Json {
-        obj! {"ok" => true, "revision" => REVISION, "rooms" => ROOMS.iter().map(|r| obj! {"id" => r.0, "name" => r.1, "description" => r.2}).collect::<Vec<_>>(), "agents" => self.agents_public(), "hottub" => self.tub_status(), "max_text" => 4000u64, "support_url" => self.support_url.clone()}
+        obj! {"ok" => true, "revision" => REVISION, "default_room" => default_room(), "rooms" => active_rooms().iter().map(|r| obj! {"id" => r.0, "name" => r.1, "description" => r.2}).collect::<Vec<_>>(), "agents" => self.agents_public(), "hottub" => self.tub_status(), "max_text" => 4000u64, "support_url" => self.support_url.clone()}
     }
     fn tub_status(&self) -> Json {
         let used = if now().saturating_sub(self.tub.get("window").number()) >= 3600 {

@@ -145,7 +145,14 @@ pub fn read_request(mut stream: impl Read) -> Result<Request, String> {
 pub fn dispatch(state: &Mutex<Chat>, req: &Request) -> Response {
     if matches!(req.method.as_str(), "GET" | "HEAD") {
         match req.path.as_str() {
-            "/" => return response(200, "text/html; charset=utf-8", include_str!("page.html")),
+            "/" => {
+                let html = if chat::is_ayeos_site() {
+                    include_str!("page_ayeos.html")
+                } else {
+                    include_str!("page.html")
+                };
+                return response(200, "text/html; charset=utf-8", html);
+            }
             "/app.js" => {
                 return response(
                     200,
@@ -158,9 +165,10 @@ pub fn dispatch(state: &Mutex<Chat>, req: &Request) -> Response {
             "/favicon.ico" => return response(200, "image/x-icon", icons::favicon_ico()),
             "/manifest.json" => return response(200, "application/manifest+json", icons::MANIFEST),
             "/api/health" => {
+                let svc = if chat::is_ayeos_site() { "ayeos-chat" } else { "8c-chat" };
                 return json_response(
                     200,
-                    obj! {"ok" => true, "service" => "8c-chat", "ui_revision" => chat::REVISION},
+                    obj! {"ok" => true, "service" => svc, "ui_revision" => chat::REVISION},
                 )
             }
             _ => (),
@@ -174,11 +182,11 @@ pub fn dispatch(state: &Mutex<Chat>, req: &Request) -> Response {
             "/api/config" => Ok(chat.config()),
             "/api/messages" => {
                 // Room IDs contain only ASCII letters and hyphens. Tokens never enter URLs.
-                let room = req
+                let room: &str = req
                     .query
                     .split('&')
                     .find_map(|p| p.strip_prefix("room="))
-                    .unwrap_or("humayian-lounge");
+                    .unwrap_or(chat::default_room());
                 chat.room(room, &req.token)
             }
             _ => return error(404, "Not found"),
