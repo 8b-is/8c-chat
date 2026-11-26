@@ -3,6 +3,7 @@
 pub mod chat;
 mod icons;
 pub mod json;
+pub mod moderation;
 pub mod store;
 
 use chat::Chat;
@@ -205,6 +206,7 @@ pub fn dispatch(state: &Mutex<Chat>, req: &Request) -> Response {
             "/api/worker/poll" => chat.poll(&body),
             "/api/worker/result" => chat.result(&body),
             "/api/worker/memory" => chat.memory_feed(&body),
+            "/api/worker/moderate" => chat.moderate(&body),
             "/api/harmony/handshake" => {
                 return error(
                     409,

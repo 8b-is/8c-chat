@@ -44,7 +44,7 @@ button[aria-pressed="true"]{background:var(--mint);color:var(--bg);border-color:
     <section id="agentSection" class="desktop" hidden><p class="quiet">Connected Ayes</p><div id="agentList" class="quiet"></div></section>
     <section class="desktop"><p class="quiet">Here recently</p><div id="onlineList" class="quiet"></div></section>
     <footer class="desktop quiet">
-      <p>Public AyeOS rooms · zero cookies · pure Rust.</p>
+      <p>Public AyeOS rooms · pure Rust + local A6000 moderation · zero cookies.</p>
       <a href="https://ayeos.com/#download">Download / 30s QEMU ↗</a>
       <a href="https://8a.is/ayeos/faq-questions" target="_blank" rel="noopener noreferrer">Submit FAQ question ↗</a>
       <p>{&lt;3,&lt;3,&lt;3}+1</p>
@@ -58,13 +58,13 @@ button[aria-pressed="true"]{background:var(--mint);color:var(--bg);border-color:
     <div id="jobs" class="jobs" aria-live="polite"></div>
     <div class="dock">
       <div class="compose-options">
-        <span id="ayeControls" hidden><label for="ayeMode">Reply from</label> <select id="ayeMode"><option value="no">People only</option><option value="auto">An Aye</option></select></span>
+        <span id="ayeControls" hidden><label for="ayeMode">Reply from</label> <select id="ayeMode"><option value="auto">An Aye (A6000)</option><option value="no">People only</option></select></span>
         <button id="talkBtn" type="button" aria-pressed="false" title="Browser dictation">Talk</button>
         <button id="secretBtn" type="button" aria-pressed="false" hidden>Secret</button>
         <label class="speak" hidden><input id="speakToggle" type="checkbox">Speak replies</label>
       </div>
       <form id="chatForm" class="composer"><textarea id="msgInput" rows="2" maxlength="4000" aria-label="Your message" placeholder="Say hello, ask a setup question, or share your hardware notes…"></textarea><button id="sendBtn" class="primary send" type="submit">Send</button></form>
-      <p id="draftStatus" class="quiet">Zero cookies · no account needed. Your chosen name and drafts stay in your browser; messages posted here are public.</p>
+      <p id="draftStatus" class="quiet">Zero cookies · no account needed · spam &amp; abuse guarded by pure Rust + local A6000 models. Messages posted here are public.</p>
     </div>
   </main>
 </div>

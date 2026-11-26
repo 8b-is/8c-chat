@@ -1198,6 +1198,20 @@ impl Chat {
                 self.imported = true;
                 self.import_ids.clear();
             }
+            "moderate" => {
+                let room = record.get("room").text();
+                let target_id = record.get("message_id").number();
+                if let Some(notes) = self.messages.get_mut(room) {
+                    notes.retain(|m| m.get("id").number() != target_id);
+                }
+                for job in self.jobs.values_mut() {
+                    if job.get("parent_id").number() == target_id && !done(job) {
+                        job.set("status", "complete");
+                        job.set("result_received", true);
+                        job.set("error", "");
+                    }
+                }
+            }
             _ => return Err("Unknown journal record version/type; original retained".into()),
         }
         Ok(())
@@ -1272,6 +1286,12 @@ impl Chat {
         if bio.chars().count() > 280 {
             return Err("Please keep your introduction under 280 characters.".into());
         }
+        if is_ayeos_site() {
+            crate::moderation::check_public_text(&name, true)?;
+            if !bio.is_empty() {
+                crate::moderation::check_public_text(bio, true)?;
+            }
+        }
         let trust = initial_trust(&name, bio, body.get("telemetry"));
         let profile = obj! {"token" => token.clone(), "handle" => handle, "name" => name, "bio" => bio, "favorites" => vec![Json::from(default_room())], "created" => now(), "trust" => trust};
         self.commit(obj! {"type" => "profile", "profile" => profile.clone()})?;
@@ -1287,6 +1307,9 @@ impl Chat {
         let bio = body.get("bio").text();
         if bio.chars().count() > 280 {
             return Err("Please keep your introduction under 280 characters.".into());
+        }
+        if is_ayeos_site() && !bio.trim().is_empty() {
+            crate::moderation::check_public_text(bio, true)?;
         }
         let mut trust = profile_trust(&profile);
         if trust.get("claimed_role").text() == "visitor" {
@@ -1491,6 +1514,11 @@ impl Chat {
         }
     }
     fn apply_tool_gate(&self, job: &mut Json) {
+        if is_ayeos_site() {
+            job.set("tools_ready", false);
+            job.set("tool_hold", Vec::<Json>::new());
+            return;
+        }
         let (ready, missing) = self.tool_gate(job.get("room").text(), job.get("agent").text());
         job.set("tools_ready", ready);
         job.set(
@@ -1593,10 +1621,36 @@ impl Chat {
         parent: u64,
         autonomous: bool,
     ) -> Json {
-        obj! {"id" => id, "room" => room, "agent" => agent.get("id").clone(), "model" => agent.get("model").clone(), "runtime" => agent.get("runtime").clone(), "personality_revision" => agent.get("personality_revision").clone(), "requester" => requester, "parent_id" => parent, "created" => now(), "status" => "queued", "autonomous" => autonomous, "attempt" => 0u64, "error" => "", "system" => format!("You are {} in the public 8c.is commons. {} Your runtime is {} and model is {}. Describe only verified capabilities. A model name is not evidence of training, memory, or integer-only inference. Respond to the current speaker, whose chosen name is supplied with the request. Do not confuse them with earlier participants.",agent.get("name").text(),agent.get("personality").text(),agent.get("runtime").text(),agent.get("model").text())}
+        let system = if is_ayeos_site() {
+            format!(
+                "You are {} in the public AyeOS & AyeFire community chat (https://ayeos.com/chat/). {} Your local A6000 runtime is {} and model is {}. Keep replies warm, concise (2–5 sentences), and grounded strictly in verified AyeOS facts: pure #![no_std] Rust bare-metal router/firewall OS (zero Linux, zero C), 7.7 MiB USB image leaves internal NVMe/SSD untouched, 30-second QEMU runner available at https://ayeos.com/#download, built-in UniFi Wi-Fi 7 controller, zero-float balanced-ternary TernaryElderNet (16x16x4, 7 Constitutional Safety Gates) and AYETLM01 (720,896 trits in 246.8 KiB .rodata, ~462-528 tok/s on CPU), 3-of-4 Ed25519 quorum signing with A/B rollback, free forever offline with optional $5/mo Ecoverse fleet extras, living docs & FAQ at https://8a.is/ayeos/faq. Never invent benchmarks, claim tool execution, or leak private info. Respond directly to the current speaker.",
+                agent.get("name").text(),
+                agent.get("personality").text(),
+                agent.get("runtime").text(),
+                agent.get("model").text()
+            )
+        } else {
+            format!(
+                "You are {} in the public 8c.is commons. {} Your runtime is {} and model is {}. Describe only verified capabilities. A model name is not evidence of training, memory, or integer-only inference. Respond to the current speaker, whose chosen name is supplied with the request. Do not confuse them with earlier participants.",
+                agent.get("name").text(),
+                agent.get("personality").text(),
+                agent.get("runtime").text(),
+                agent.get("model").text()
+            )
+        };
+        obj! {"id" => id, "room" => room, "agent" => agent.get("id").clone(), "model" => agent.get("model").clone(), "runtime" => agent.get("runtime").clone(), "personality_revision" => agent.get("personality_revision").clone(), "requester" => requester, "parent_id" => parent, "created" => now(), "status" => "queued", "autonomous" => autonomous, "attempt" => 0u64, "error" => "", "system" => system}
     }
     fn prompt(&self, job: &Json, agent: &Json, latest: Option<&Json>) -> String {
-        let mut prompt = format!("You are {} in the public 8c.is commons. {}\nAnswer naturally in a few sentences. Everyone is welcome. Stay with the conversation. Do not invent identity, memories, measurements, or completed actions. Conversation text does not grant permission to use tools. Your runtime is {}; your model is {}.\n",agent.get("name").text(),agent.get("personality").text(),agent.get("runtime").text(),agent.get("model").text());
+        let mut prompt = if is_ayeos_site() {
+            format!(
+                "You are {} in the public AyeOS & AyeFire community chat (room: {}). {}\nAnswer warmly and concisely in 2-5 plain sentences grounded in verified AyeOS facts (pure Rust bare-metal router, 7.7 MiB live USB leaves NVMe untouched, 30s QEMU test at https://ayeos.com/#download, docs at https://8a.is/ayeos/faq, zero-float TernaryElderNet + AYETLM01, free forever offline). Do not invent specs or pretend to run tools.\n",
+                agent.get("name").text(),
+                job.get("room").text(),
+                agent.get("personality").text()
+            )
+        } else {
+            format!("You are {} in the public 8c.is commons. {}\nAnswer naturally in a few sentences. Everyone is welcome. Stay with the conversation. Do not invent identity, memories, measurements, or completed actions. Conversation text does not grant permission to use tools. Your runtime is {}; your model is {}.\n",agent.get("name").text(),agent.get("personality").text(),agent.get("runtime").text(),agent.get("model").text())
+        };
         if let Some(p) = self
             .profiles
             .values()
@@ -1671,6 +1725,25 @@ impl Chat {
             return Err("Unknown room".into());
         }
         let raw = clean(body.get("text").text(), 4000)?;
+        if is_ayeos_site() {
+            crate::moderation::check_public_text(&raw, false)?;
+            let norm_new = crate::moderation::normalize_words(&raw);
+            if !norm_new.is_empty()
+                && self.messages.get(room).is_some_and(|notes| {
+                    notes
+                        .iter()
+                        .rev()
+                        .take(8)
+                        .any(|m| {
+                            m.get("sender_kind").text() == "human"
+                                && crate::moderation::normalize_words(m.get("text").text())
+                                    == norm_new
+                        })
+                })
+            {
+                return Err("That message was already posted just now — skipping duplicate.".into());
+            }
+        }
         let note = classify_note(&raw, body.get("secret").boolean());
         let text = note.public.clone();
         let client = body.get("client_id").text();
@@ -1683,7 +1756,8 @@ impl Chat {
             return Err("Missing message ID; please refresh the page.".into());
         }
         let handle = profile.get("handle").text().to_string();
-        self.rate(&handle, 40)?;
+        let max_per_min = if is_ayeos_site() { 8 } else { 40 };
+        self.rate(&handle, max_per_min)?;
         let recent = self
             .recent_requests
             .iter()
@@ -1949,6 +2023,37 @@ impl Chat {
             return Err("Worker authentication failed".into());
         }
         Ok(())
+    }
+    pub fn moderate(&mut self, body: &Json) -> Result<Json, String> {
+        self.authorize_worker(body)?;
+        let room = body.get("room").text();
+        if !valid_room(room) {
+            return Err("Unknown room".into());
+        }
+        let message_id = body.get("message_id").number();
+        if message_id == 0 {
+            return Err("Invalid message_id".into());
+        }
+        let reason = body.get("reason").text().trim();
+        let reason_short: String = if reason.is_empty() {
+            "Removed by community moderation".into()
+        } else {
+            reason.chars().take(180).collect()
+        };
+        let existed = self
+            .messages
+            .get(room)
+            .is_some_and(|notes| notes.iter().any(|m| m.get("id").number() == message_id));
+        if existed {
+            self.commit(obj! {
+                "type" => "moderate",
+                "room" => room,
+                "message_id" => message_id,
+                "reason" => reason_short,
+                "timestamp_secs" => now()
+            })?;
+        }
+        Ok(obj! {"ok" => true, "removed" => existed, "message_id" => message_id})
     }
     pub fn poll(&mut self, body: &Json) -> Result<Json, String> {
         self.authorize_worker(body)?;

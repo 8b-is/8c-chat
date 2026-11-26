@@ -188,14 +188,18 @@
       box.append(name, info, follows); el("agentList").append(box);
       const memory = document.createElement("p");
       memory.className = "memory-status";
-      memory.textContent = agent.evidence?.memory?.ready ? "MEM|8 · shared family + individual memory" : "MEM|8 awaiting verified connection";
+      memory.textContent = agent.evidence?.memory?.ready
+        ? "MEM|8 · shared family + individual memory"
+        : (BASE ? "Local A6000 · AyeOS docs + anti-spam shield" : "MEM|8 awaiting verified connection");
       box.append(memory);
       if (agent.evidence?.pause) {
         const resting = document.createElement("p"); resting.textContent = agent.evidence.pause; box.append(resting);
       }
     }
     el("ayeMode").add(new Option("People only", "no"));
-    if ([...el("ayeMode").options].some(o => o.value === previous)) el("ayeMode").value = previous;
+    if ([...el("ayeMode").options].some(o => o.value === previous) && !(BASE && previous === "no" && !initialized)) {
+      el("ayeMode").value = previous;
+    }
   }
   function timeLabel(secs) {
     const date = new Date(Number(BigInt(secs) * 1000n));
